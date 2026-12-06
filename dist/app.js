@@ -16,10 +16,15 @@ function show(view) {
   if (view === 'library') renderLibrary();
 }
 function tile(letter = '', state = '') { const el = document.createElement('div'); el.className = `tile ${state}`; el.textContent = letter; el.setAttribute('aria-label', letter ? `${letter}${state ? ', ' + ({correct:'right spot',present:'wrong spot',absent:'not in word',filled:'not submitted'}[state] || state) : ''}` : 'Empty'); return el; }
+function puzzleTitle(puzzle) {
+  return puzzle.title === 'Your custom Wordle' ? '' : puzzle.title;
+}
 function preview() {
   const length = $('secret').value.length || 5, attempts = +$('attempts').value;
-  $('preview-title').textContent = $('puzzle-title').value.trim() || 'Your custom Wordle';
-  $('preview-subtitle').textContent = `${length} letters. ${attempts} chances. One perfect word.`;
+  const title = $('puzzle-title').value.trim();
+  $('preview-title').textContent = title;
+  $('preview-title').hidden = !title;
+  $('preview-subtitle').textContent = `${length} letters · ${attempts} guesses`;
   const board = $('preview-board'); board.style.setProperty('--length',length); board.replaceChildren();
   for (let row = 0; row < attempts; row++) for (let col = 0; col < length; col++) board.append(tile(row === 0 ? ('WORDS'.padEnd(length,'?'))[col] : '', row === 0 ? ['correct','absent','present','absent','correct'][col % 5] : ''));
   document.body.classList.toggle('accessible', $('color-theme').value === 'accessible');
@@ -27,7 +32,7 @@ function preview() {
 function draft() {
   $('secret').value = $('secret').value.trim().toUpperCase();
   if (!$('builder-form').reportValidity()) return null;
-  return {id: editing || crypto.randomUUID(), title: $('puzzle-title').value.trim() || 'Your custom Wordle', word: $('secret').value, attempts: +$('attempts').value, theme: $('color-theme').value, hint: $('hint').value.trim()};
+  return {id: editing || crypto.randomUUID(), title: $('puzzle-title').value.trim(), word: $('secret').value, attempts: +$('attempts').value, theme: $('color-theme').value, hint: $('hint').value.trim()};
 }
 $('builder-form').addEventListener('input', preview);
 $('builder-form').addEventListener('change', preview);
@@ -44,14 +49,13 @@ function renderLibrary() {
   if (!library.length) { const empty = document.createElement('p'); empty.className='empty card'; empty.textContent='Your next great puzzle belongs here. Create your first one to get started.'; list.append(empty); }
   for (const p of library) {
     const card = document.createElement('article'); card.className='puzzle-card card';
-    const tag = document.createElement('span'); tag.className='eyebrow'; tag.textContent='READY TO PLAY';
-    const title = document.createElement('h2'); title.textContent=p.title;
+    const title = document.createElement('h2'); title.textContent=puzzleTitle(p) || 'Untitled puzzle';
     const desc = document.createElement('p'); desc.textContent=`${p.word.length} letters · ${p.attempts} guesses${p.hint ? ' · Hint included' : ''}`;
     const actions = document.createElement('div'); actions.className='card-actions'; actions.append(button('Play & display',() => start(p),'primary'),button('Copy link',() => share(p)));
     const minor = document.createElement('div'); minor.className='minor-actions';
-    const edit=button('Edit',() => { editing=p.id; $('puzzle-title').value=p.title; $('secret').value=p.word; $('secret').type='password'; $('toggle-secret').textContent='Show'; $('hint').value=p.hint; $('attempts').value=p.attempts; $('color-theme').value=p.theme; preview();show('studio'); },'text-button'); edit.className='text-button';
-    const del=button('Delete',() => { if (confirm(`Delete “${p.title}”?`)) { library=library.filter(x => x.id !== p.id); persist();renderLibrary(); } }); del.className='text-button danger'; minor.append(edit,del);
-    card.append(tag,title,desc,actions,minor);list.append(card);
+    const edit=button('Edit',() => { editing=p.id; $('puzzle-title').value=puzzleTitle(p); $('secret').value=p.word; $('secret').type='password'; $('toggle-secret').textContent='Show'; $('hint').value=p.hint; $('attempts').value=p.attempts; $('color-theme').value=p.theme; preview();show('studio'); },'text-button'); edit.className='text-button';
+    const del=button('Delete',() => { if (confirm(`Delete “${puzzleTitle(p) || 'Untitled puzzle'}”?`)) { library=library.filter(x => x.id !== p.id); persist();renderLibrary(); } }); del.className='text-button danger'; minor.append(edit,del);
+    card.append(title,desc,actions,minor);list.append(card);
   }
 }
 function playKey(p) { return `wordle-studio-progress:${encodePuzzle(p)}`; }
@@ -62,7 +66,7 @@ function start(p, fresh=false) {
   loadDictionary(p.word.length).catch(() => {}); // Warm the cache; Enter retries if needed.
   if (!fresh) try { const saved=JSON.parse(localStorage.getItem(playKey(p)) || '[]'); if (Array.isArray(saved) && saved.length <= p.attempts && saved.every(g => typeof g === 'string' && new RegExp(`^[A-Z]{${p.word.length}}$`).test(g))) { const win = saved.indexOf(p.word); guesses=win >= 0 ? saved.slice(0,win+1) : saved; } } catch {}
   done=guesses.includes(p.word) || guesses.length >= p.attempts;
-  $('game-title').textContent=p.title; $('game-description').textContent=`Guess the ${p.word.length}-letter word in ${p.attempts} tries.`;
+  $('game-title').textContent=puzzleTitle(p); $('game-title').hidden=!puzzleTitle(p); $('game-description').textContent=`Guess the ${p.word.length}-letter word in ${p.attempts} tries.`;
   $('show-hint').hidden=!p.hint; $('game-hint').hidden=true; $('game-hint').textContent=p.hint;
   history.replaceState(null,'',`#p=${encodePuzzle(p)}`); show('play'); renderGame(); window.scrollTo({top:0,behavior:'instant'});
 }
@@ -118,7 +122,7 @@ $('show-hint').onclick=() => { $('game-hint').hidden=!$('game-hint').hidden; $('
 async function copy(text, success) { try {await navigator.clipboard.writeText(text);toast(success);} catch {prompt('Copy this text:',text);} }
 function share(p) {return copy(`${location.origin}${location.pathname}#p=${encodePuzzle(p)}`,'Play link copied.');}
 $('share-play').onclick=() => share(current);
-$('share-result').onclick=() => {const symbols={correct:current.theme==='accessible'?'🟦':'🟩',present:current.theme==='accessible'?'🟧':'🟨',absent:'⬜'};copy(`${current.title} ${guesses.at(-1)===current.word?guesses.length:'X'}/${current.attempts}\n\n${guesses.map(g => scoreGuess(current.word,g).map(s => symbols[s]).join('')).join('\n')}\n\n${location.origin}${location.pathname}#p=${encodePuzzle(current)}`,'Spoiler-free results copied.');};
+$('share-result').onclick=() => {const symbols={correct:current.theme==='accessible'?'🟦':'🟩',present:current.theme==='accessible'?'🟧':'🟨',absent:'⬜'};copy(`${puzzleTitle(current) || 'Wordle'} ${guesses.at(-1)===current.word?guesses.length:'X'}/${current.attempts}\n\n${guesses.map(g => scoreGuess(current.word,g).map(s => symbols[s]).join('')).join('\n')}\n\n${location.origin}${location.pathname}#p=${encodePuzzle(current)}`,'Spoiler-free results copied.');};
 $('present').onclick=async () => {if(document.body.classList.contains('presenting')) {document.body.classList.remove('presenting');if(document.fullscreenElement) await document.exitFullscreen();} else {document.body.classList.add('presenting');try {await document.documentElement.requestFullscreen();} catch {toast('Display mode enabled. Use your browser’s full-screen control for a larger view.');}}$('present').textContent=document.body.classList.contains('presenting')?'Exit full screen':'Full screen';};
 document.addEventListener('fullscreenchange',() => {if (!document.fullscreenElement) {document.body.classList.remove('presenting');$('present').textContent='Full screen';}});
 $('help').onclick=() => $('help-dialog').showModal();document.querySelectorAll('.dialog-close').forEach(b => b.onclick=() => $('help-dialog').close());
