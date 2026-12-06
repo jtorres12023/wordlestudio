@@ -1,0 +1,5 @@
+.openai/
+node_modules/
+outputs/
+.DS_Store
+*.tar.gz
