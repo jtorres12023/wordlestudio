@@ -1,7 +1,9 @@
 import {scoreGuess, validPuzzle, encodePuzzle, decodePuzzle} from './core.mjs';
+import {loadDictionary, isAllowedGuess} from './dictionary.mjs';
 const $ = id => document.getElementById(id);
 const KEY = 'wordle-studio-library-v1';
 let library = [], current = null, guesses = [], typed = '', done = false, editing = null, toastTimer;
+let pendingSubmission = null;
 try { library = JSON.parse(localStorage.getItem(KEY) || '[]').filter(validPuzzle); } catch { library = []; }
 function toast(message) { $('toast').textContent = message; $('toast').classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 3500); }
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(library)); return true; } catch { toast('Browser storage is unavailable. Export your library to keep it.'); return false; } }
@@ -56,6 +58,8 @@ function playKey(p) { return `wordle-studio-progress:${encodePuzzle(p)}`; }
 function saveProgress() { try { localStorage.setItem(playKey(current),JSON.stringify(guesses)); } catch {} }
 function start(p, fresh=false) {
   current=p; guesses=[];typed='';done=false;
+  pendingSubmission = null;
+  loadDictionary(p.word.length).catch(() => {}); // Warm the cache; Enter retries if needed.
   if (!fresh) try { const saved=JSON.parse(localStorage.getItem(playKey(p)) || '[]'); if (Array.isArray(saved) && saved.length <= p.attempts && saved.every(g => typeof g === 'string' && new RegExp(`^[A-Z]{${p.word.length}}$`).test(g))) { const win = saved.indexOf(p.word); guesses=win >= 0 ? saved.slice(0,win+1) : saved; } } catch {}
   done=guesses.includes(p.word) || guesses.length >= p.attempts;
   $('game-title').textContent=p.title; $('game-description').textContent=`Guess the ${p.word.length}-letter word in ${p.attempts} tries.`;
@@ -75,10 +79,37 @@ function renderGame() {
 function input(key) {
   if (done || !current || $('help-dialog').open) return;
   if (key === 'Backspace') typed=typed.slice(0,-1);
-  else if (key === 'Enter') { if (typed.length !== current.word.length) {toast(`Enter ${current.word.length} letters first.`);return;}guesses.push(typed);done=typed === current.word || guesses.length >= current.attempts;typed='';saveProgress(); }
+  else if (key === 'Enter') { submitGuess(); return; }
   else if (/^[A-Za-z]$/.test(key) && typed.length<current.word.length) typed+=key.toUpperCase();
   else return;
   renderGame();
+}
+async function submitGuess() {
+  if (pendingSubmission) return;
+  if (typed.length !== current.word.length) { toast(`Enter ${current.word.length} letters first.`); return; }
+  const submission = { puzzle: current, guess: typed, row: guesses.length };
+  pendingSubmission = submission;
+  try {
+    // A creator's answer is always valid, including names outside the dictionary.
+    const words = submission.guess === current.word ? null : await loadDictionary(current.word.length);
+    // Ignore a completed lookup if the player switched puzzles or edited the row.
+    if (pendingSubmission !== submission || current !== submission.puzzle || typed !== submission.guess || guesses.length !== submission.row || $('play').hidden) return;
+    if (!isAllowedGuess(current.word, typed, words)) {
+      toast('Not in the word list. Try another word.');
+      return;
+    }
+    guesses.push(typed);
+    done = typed === current.word || guesses.length >= current.attempts;
+    typed = '';
+    saveProgress();
+    renderGame();
+  } catch {
+    if (pendingSubmission === submission && current === submission.puzzle && !$('play').hidden) {
+      toast('Couldn’t load the word list. Press Enter to retry. No guess used.');
+    }
+  } finally {
+    if (pendingSubmission === submission) pendingSubmission = null;
+  }
 }
 document.addEventListener('keydown', e => {if ($('play').hidden || e.ctrlKey || e.metaKey || e.altKey || $('help-dialog').open || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;if (/^[A-Za-z]$/.test(e.key) || ['Enter','Backspace'].includes(e.key)) {if (e.key === 'Enter' && e.target.tagName === 'BUTTON' && !e.target.classList.contains('key')) return; e.preventDefault();input(e.key);}});
 $('back').onclick=() => show('library');

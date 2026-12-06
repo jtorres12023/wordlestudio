@@ -7,7 +7,7 @@
   "scripts": {
     "start": "python3 -m http.server 4173 --directory dist",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check dist/app.js && node --check dist/core.mjs"
+    "check": "node --check dist/app.js && node --check dist/core.mjs && node --check dist/dictionary.mjs"
   },
   "engines": { "node": ">=18" }
 }
